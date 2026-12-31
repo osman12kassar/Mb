@@ -1,0 +1,46 @@
+{
+  "id": "/",
+  "name": "مصطفى بولاد — MB Barber",
+  "short_name": "MB Barber",
+  "description": "تطبيق إدارة مواعيد وحسابات صالون حلاقة مصطفى بولاد (MB Barber) مع دعم العمل بدون إنترنت.",
+  "theme_color": "#0A0A0B",
+  "background_color": "#0A0A0B",
+  "display": "standalone",
+  "orientation": "portrait",
+  "dir": "rtl",
+  "lang": "ar",
+  "start_url": "/",
+  "scope": "/",
+  "icons": [
+    {
+      "src": "/pwa-192x192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "/pwa-maskable-512x512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    },
+    {
+      "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIiBmaWxsPSJub25lIj4KICA8cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgcng9IjExMiIgZmlsbD0iIzBBMEEwQiIvPgogIDxyZWN0IHg9IjI0IiB5PSIyNCIgd2lkdGg9IjQ2NCIgaGVpZ2h0PSI0NjQiIHJ4PSI5MiIgc3Ryb2tlPSIjRDRBRjM3IiBzdHJva2Utd2lkdGg9IjYiIHN0cm9rZS1vcGFjaXR5PSIwLjQ1Ii8+CiAgPCEtLSBDcm9zc2VkIGdvbGRlbiBiYXJiZXIgc2Npc3NvcnMgYWNjZW50IC0tPgogIDxnIHN0cm9rZT0iI0Q0QUYzNyIgc3Ryb2tlLXdpZHRoPSIxNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBvcGFjaXR5PSIwLjkiPgogICAgPGNpcmNsZSBjeD0iMTc2IiBjeT0iMTQ2IiByPSIyNCIvPgogICAgPGNpcmNsZSBjeD0iMzM2IiBjeT0iMTQ2IiByPSIyNCIvPgogICAgPGxpbmUgeDE9IjE5NSIgeTE9IjE2NCIgeDI9IjMxMiIgeTI9IjI3OCIvPgogICAgPGxpbmUgeDE9IjMxNyIgeTE9IjE2NCIgeDI9IjIwMCIgeTI9IjI3OCIvPgogIDwvZz4KICA8IS0tIEJvbGQgTUIgTW9ub2dyYW0gLS0+CiAgPHRleHQgeD0iMjU2IiB5PSIzNzYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiNENEFGMzciIGZvbnQtZmFtaWx5PSJDYWlybywgQXJpYWwsIHNhbnMtc2VyaWYiIGZvbnQtd2VpZ2h0PSI4MDAiIGZvbnQtc2l6ZT0iMTQ4IiBsZXR0ZXItc3BhY2luZz0iNCI+TUI8L3RleHQ+CiAgPGxpbmUgeDE9IjE1NiIgeTE9IjQxMiIgeDI9IjM1NiIgeTI9IjQxMiIgc3Ryb2tlPSIjRDRBRjM3IiBzdHJva2Utd2lkdGg9IjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLW9wYWNpdHk9IjAuNyIvPgo8L3N2Zz4=",
+      "sizes": "192x192",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    },
+    {
+      "src": "data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA1MTIgNTEyIiBmaWxsPSJub25lIj4KICA8cmVjdCB3aWR0aD0iNTEyIiBoZWlnaHQ9IjUxMiIgcng9IjExMiIgZmlsbD0iIzBBMEEwQiIvPgogIDxyZWN0IHg9IjI0IiB5PSIyNCIgd2lkdGg9IjQ2NCIgaGVpZ2h0PSI0NjQiIHJ4PSI5MiIgc3Ryb2tlPSIjRDRBRjM3IiBzdHJva2Utd2lkdGg9IjYiIHN0cm9rZS1vcGFjaXR5PSIwLjQ1Ii8+CiAgPCEtLSBDcm9zc2VkIGdvbGRlbiBiYXJiZXIgc2Npc3NvcnMgYWNjZW50IC0tPgogIDxnIHN0cm9rZT0iI0Q0QUYzNyIgc3Ryb2tlLXdpZHRoPSIxNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIiBzdHJva2UtbGluZWpvaW49InJvdW5kIiBvcGFjaXR5PSIwLjkiPgogICAgPGNpcmNsZSBjeD0iMTc2IiBjeT0iMTQ2IiByPSIyNCIvPgogICAgPGNpcmNsZSBjeD0iMzM2IiBjeT0iMTQ2IiByPSIyNCIvPgogICAgPGxpbmUgeDE9IjE5NSIgeTE9IjE2NCIgeDI9IjMxMiIgeTI9IjI3OCIvPgogICAgPGxpbmUgeDE9IjMxNyIgeTE9IjE2NCIgeDI9IjIwMCIgeTI9IjI3OCIvPgogIDwvZz4KICA8IS0tIEJvbGQgTUIgTW9ub2dyYW0gLS0+CiAgPHRleHQgeD0iMjU2IiB5PSIzNzYiIHRleHQtYW5jaG9yPSJtaWRkbGUiIGZpbGw9IiNENEFGMzciIGZvbnQtZmFtaWx5PSJDYWlybywgQXJpYWwsIHNhbnMtc2VyaWYiIGZvbnQtd2VpZ2h0PSI4MDAiIGZvbnQtc2l6ZT0iMTQ4IiBsZXR0ZXItc3BhY2luZz0iNCI+TUI8L3RleHQ+CiAgPGxpbmUgeDE9IjE1NiIgeTE9IjQxMiIgeDI9IjM1NiIgeTI9IjQxMiIgc3Ryb2tlPSIjRDRBRjM3IiBzdHJva2Utd2lkdGg9IjYiIHN0cm9rZS1saW5lY2FwPSJyb3VuZCIgc3Ryb2tlLW9wYWNpdHk9IjAuNyIvPgo8L3N2Zz4=",
+      "sizes": "512x512",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

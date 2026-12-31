@@ -1,0 +1,6 @@
+{
+  "name": "سجّل تيليكوم",
+  "description": "تطبيق إدارة محل خلوي ومتاجر في لبنان لحساب المبيعات وباقات ألفا وتاتش وسعر الصرف والديون والأرشيف الشهري.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

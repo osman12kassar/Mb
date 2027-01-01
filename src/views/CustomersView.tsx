@@ -1,10 +1,11 @@
 import React, { useMemo, useRef, useState } from 'react';
-import { Search, Phone, MessageCircle, CalendarPlus, Trash2, Users } from 'lucide-react';
+import { Search, Phone, MessageCircle, CalendarPlus, Trash2, Users, LogOut } from 'lucide-react';
 import type { Appointment, SalonSettings, SavedCustomer } from '../types';
 import {
   buildWhatsAppMessage,
   buildWhatsAppUrl,
   formatMoney,
+  getOutsideWhatsAppUrl,
   normalizePhoneKey,
   sanitizeTelHref,
 } from '../utils/format';
@@ -125,6 +126,10 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
               '—'
             );
             const waUrl = buildWhatsAppUrl(c.phone, settings.countryCode, msg);
+            const outsideWaUrl = getOutsideWhatsAppUrl(
+              { customerName: c.name, phone: c.phone, time: '—' },
+              settings
+            );
 
             return (
               <div
@@ -205,6 +210,20 @@ export const CustomersView: React.FC<CustomersViewProps> = ({
                     <span>حجز جديد</span>
                   </button>
                 </div>
+
+                <a
+                  href={outsideWaUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className={`w-full h-9 rounded-xl border text-[11px] font-bold flex items-center justify-center gap-1.5 transition-colors ${
+                    c.phone
+                      ? 'bg-orange-500/12 border-orange-500/35 text-orange-300 hover:bg-orange-500/22'
+                      : 'bg-surface-elevated/40 border-line/40 text-ivory/25 pointer-events-none'
+                  }`}
+                >
+                  <LogOut className="w-3.5 h-3.5" />
+                  <span>إرسال رسالة «خارج الصالون» عبر واتساب</span>
+                </a>
               </div>
             );
           })}

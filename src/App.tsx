@@ -10,6 +10,7 @@ import {
   BellRing,
   MessageCircle,
   ExternalLink,
+  LogOut,
 } from 'lucide-react';
 import type {
   AppLockConfig,
@@ -27,7 +28,8 @@ import {
   addMinutesToTime,
   formatTime12h,
   generateId,
-  getActiveWhatsAppUrl,
+  getOutsideWhatsAppUrl,
+  getReminderWhatsAppUrl,
   getTodayDateStr,
   normalizePhoneKey,
   timeToMinutes,
@@ -62,6 +64,12 @@ import { AppointmentsView } from './views/AppointmentsView';
 import { CustomersView } from './views/CustomersView';
 import { AccountsView } from './views/AccountsView';
 import { SettingsView } from './views/SettingsView';
+import { CustomerBookingView } from './views/CustomerBookingView';
+
+function isBookingRouteQuery(): boolean {
+  if (typeof window === 'undefined') return false;
+  return new URLSearchParams(window.location.search).get('book') === 'true';
+}
 
 const NAV_ITEMS: { id: SalonTab; label: string; Icon: React.FC<{ className?: string }> }[] = [
   { id: 'appointments', label: 'المواعيد', Icon: CalendarDays },
@@ -94,6 +102,7 @@ export default function App() {
 
   // Active appointment audio/visual alert banner
   const [activeAlert, setActiveAlert] = useState<Appointment | null>(null);
+  const [activeAlertMinutesBefore, setActiveAlertMinutesBefore] = useState<number>(0);
   const alertedKeysRef = useRef<Set<string>>(new Set());
 
   const showToast = useCallback((notice: ToastNotice) => {
@@ -104,8 +113,9 @@ export default function App() {
     }, notice.onUndo ? 5500 : 3200);
   }, []);
 
-  // Commercial activation & secret /admin route state
+  // Commercial activation, secret /admin route, and public ?book=true customer booking route
   const [isAdminRoute, setIsAdminRoute] = useState<boolean>(() => isAdminRoutePath());
+  const [isBookingRoute, setIsBookingRoute] = useState<boolean>(() => isBookingRouteQuery());
   const [isActivated, setIsActivated] = useState<boolean>(() => isDeviceActivated());
   const [activationError, setActivationError] = useState<{
     message: string;
@@ -138,6 +148,7 @@ export default function App() {
   useEffect(() => {
     const onPopState = () => {
       setIsAdminRoute(isAdminRoutePath());
+      setIsBookingRoute(isBookingRouteQuery());
       setIsActivated(isDeviceActivated());
     };
     window.addEventListener('popstate', onPopState);
@@ -229,13 +240,13 @@ export default function App() {
 
   // 30-second appointment reminder watcher (Audio + Vibration + Web Notification + Gold Top Banner)
   useEffect(() => {
-    if (!ready || !isActivated || isAdminRoute || !isUnlocked || !state.settings.hasEnteredBefore) return;
+    if (!ready || isBookingRoute || !isActivated || isAdminRoute || !isUnlocked || !state.settings.hasEnteredBefore) return;
 
     const checkReminders = () => {
       const todayStr = getTodayDateStr();
       const now = new Date();
       const nowMinutes = now.getHours() * 60 + now.getMinutes();
-      const offset = state.settings.reminderOffsetMinutes ?? 0;
+      const offset = state.settings.reminderOffsetMinutes ?? 10;
 
       const due = state.appointments
         .filter((a) => a.status === 'pending' && a.date === todayStr)
@@ -250,16 +261,23 @@ export default function App() {
         });
 
       if (!due) return;
+      const apptMin = timeToMinutes(due.time);
+      const minutesBefore = Math.max(0, apptMin - nowMinutes);
       const key = `${due.id}_${due.date}_${due.time}_${offset}`;
       alertedKeysRef.current.add(key);
 
       setActiveAlert(due);
+      setActiveAlertMinutesBefore(minutesBefore);
       if (state.settings.soundAlertEnabled) {
         playReminderChime(state.settings.selectedTone);
       }
       triggerDeviceVibration();
+      const notifTitle =
+        minutesBefore > 0
+          ? `تذكير: موعد قادم بعد ${minutesBefore} دقيقة — MB Barber`
+          : 'حان وقت الموعد الآن! — MB Barber';
       sendSystemNotification(
-        'حان وقت الموعد الآن! — MB Barber',
+        notifTitle,
         `${due.customerName} • ${SERVICE_LABELS[due.service]} • ${formatTime12h(due.time)}`
       );
     };
@@ -269,6 +287,9 @@ export default function App() {
     return () => window.clearInterval(intervalId);
   }, [
     ready,
+    isBookingRoute,
+    isActivated,
+    isAdminRoute,
     isUnlocked,
     state.settings.hasEnteredBefore,
     state.settings.soundAlertEnabled,
@@ -625,6 +646,11 @@ export default function App() {
     );
   }
 
+  // Public Customer Booking Page (?book=true) — accessible without activation or PIN
+  if (isBookingRoute) {
+    return <CustomerBookingView settings={state.settings} />;
+  }
+
   // Secret Developer Panel (/admin)
   if (isAdminRoute) {
     return (
@@ -738,7 +764,9 @@ export default function App() {
                 <BellRing className="w-5 h-5 shrink-0 mt-0.5" />
                 <div className="min-w-0">
                   <p className="font-display font-black text-sm leading-tight">
-                    حان وقت الموعد الآن!
+                    {activeAlertMinutesBefore > 0
+                      ? `تذكير: موعد قادم بعد ${activeAlertMinutesBefore} دقيقة!`
+                      : 'حان وقت الموعد الآن!'}
                   </p>
                   <p className="text-xs font-bold mt-0.5 truncate">
                     {activeAlert.customerName} • {SERVICE_LABELS[activeAlert.service]} •{' '}
@@ -767,17 +795,26 @@ export default function App() {
                 }`}
               />
               <a
-                href={getActiveWhatsAppUrl(activeAlert, state.settings)}
+                href={getReminderWhatsAppUrl(activeAlert, state.settings)}
                 target="_blank"
                 rel="noopener noreferrer"
-                className={`h-10 rounded-xl bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 ${
-                  activeAlert.phone ? '' : 'opacity-40 pointer-events-none'
-                }`}
+                className="h-10 rounded-xl bg-emerald-700 text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-emerald-600 transition-colors"
               >
                 <MessageCircle className="w-3.5 h-3.5" />
                 <span>واتساب</span>
               </a>
             </div>
+            <a
+              href={getOutsideWhatsAppUrl(activeAlert, state.settings)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={`w-full h-9 rounded-xl bg-orange-600 text-white text-xs font-bold flex items-center justify-center gap-1.5 hover:bg-orange-500 transition-colors ${
+                activeAlert.phone ? '' : 'opacity-40 pointer-events-none'
+              }`}
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              <span>إرسال رسالة «خارج الصالون» للزبون</span>
+            </a>
           </div>
         </div>
       )}
@@ -845,6 +882,7 @@ export default function App() {
             onDelayPending15Min={handleDelayPending15Min}
             prefillCustomer={prefillCustomer}
             onClearPrefillCustomer={() => setPrefillCustomer(null)}
+            onNotify={(message, tone) => showToast({ message, tone })}
           />
         )}
 

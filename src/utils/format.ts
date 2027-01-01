@@ -1,4 +1,4 @@
-import type { Appointment, Currency, PresenceStatus, SalonSettings } from '../types';
+import type { Appointment, Currency, PresenceStatus, SalonSettings, ServiceType } from '../types';
 import { SERVICE_LABELS } from '../defaults';
 
 export function getTodayDateStr(): string {
@@ -145,11 +145,12 @@ export function normalizePhoneForWhatsApp(rawPhone: string, countryCode: string)
   if (digits.startsWith('00')) {
     digits = digits.slice(2);
   }
-  // If already starts with country code and looks long enough, keep as-is
+  // If already starts with country code and looks long enough, strip any stray leading 0 after code
   if (digits.startsWith(cleanCode) && digits.length >= cleanCode.length + 7) {
-    return digits;
+    const rest = digits.slice(cleanCode.length).replace(/^0+/, '');
+    return `${cleanCode}${rest}`;
   }
-  // Strip leading zeros (e.g. 03 -> 3, 071 -> 71)
+  // Strip leading zeros (e.g. 03 -> 3, 070 -> 70)
   digits = digits.replace(/^0+/, '');
   return `${cleanCode}${digits}`;
 }
@@ -228,6 +229,89 @@ export function getActiveWhatsAppUrl(
   const tpl = presence === 'outside' ? settings.outsideTemplate : settings.insideTemplate;
   const msg = buildWhatsAppMessage(tpl, appointment.customerName, appointment.time);
   return buildWhatsAppUrl(appointment.phone, settings.countryCode, msg);
+}
+
+export function getOutsideWhatsAppUrl(
+  appointment: Pick<Appointment, 'customerName' | 'phone' | 'time'>,
+  settings: Pick<SalonSettings, 'countryCode' | 'outsideTemplate'>
+): string {
+  const msg = buildWhatsAppMessage(settings.outsideTemplate, appointment.customerName, appointment.time);
+  return buildWhatsAppUrl(appointment.phone, settings.countryCode, msg);
+}
+
+export function getReminderWhatsAppUrl(
+  appointment: Pick<Appointment, 'customerName' | 'phone' | 'time'>,
+  settings: Pick<SalonSettings, 'countryCode' | 'salonName'>
+): string {
+  const name = appointment.customerName.trim() || 'عزيزي';
+  const salon = settings.salonName?.trim() || 'صالون مصطفى بولاد';
+  const formattedTime = formatTime12h(appointment.time);
+  const msg = `مرحباً ${name}، نذكّرك بأن موعدك في ${salon} اليوم الساعة ${formattedTime} (بعد 10 دقائق). ننتظرك!`;
+  const waPhone = normalizePhoneForWhatsApp(appointment.phone, settings.countryCode || '961');
+  if (!waPhone) {
+    return `https://api.whatsapp.com/send?text=${encodeURIComponent(msg)}`;
+  }
+  return `https://wa.me/${encodeURIComponent(waPhone)}?text=${encodeURIComponent(msg)}`;
+}
+
+export function generateTimeSlots(openTime: string, closeTime: string, stepMinutes = 30): string[] {
+  const openMin = timeToMinutes(openTime);
+  const closeMin = timeToMinutes(closeTime);
+  const safeStep = stepMinutes > 0 ? stepMinutes : 30;
+  const start = openMin >= 0 ? openMin : 10 * 60;
+  const end = closeMin >= 0 && closeMin >= start ? closeMin : 21 * 60;
+  if (end < start) return [];
+
+  const slots: string[] = [];
+  for (let m = start; m <= end; m += safeStep) {
+    const hh = String(Math.floor(m / 60) % 24).padStart(2, '0');
+    const mm = String(m % 60).padStart(2, '0');
+    slots.push(`${hh}:${mm}`);
+  }
+  return slots;
+}
+
+export function buildCustomerBookingLinkUrl(): string {
+  if (typeof window === 'undefined') return '/?book=true';
+  return `${window.location.origin}/?book=true`;
+}
+
+export function buildCustomerBookingShareWhatsAppUrl(salonName = 'صالون مصطفى بولاد (MB Barber)'): string {
+  const bookingUrl = buildCustomerBookingLinkUrl();
+  const message = [
+    `مرحباً! يمكنك الآن حجز موعدك في ${salonName} بسهولة عبر الرابط التالي:`,
+    bookingUrl,
+  ].join('\n');
+  return `https://wa.me/?text=${encodeURIComponent(message)}`;
+}
+
+export function buildCustomerBookingWhatsAppUrl(params: {
+  ownerPhone: string;
+  customerName: string;
+  customerPhone: string;
+  service: ServiceType;
+  date: string;
+  time: string;
+  salonName?: string;
+}): string {
+  const cleanOwner = params.ownerPhone.replace(/\D/g, '').replace(/^00/, '');
+  const formattedDate = formatArabicLongDate(params.date);
+  const formattedTime = formatTime12h(params.time);
+  const salon = params.salonName || 'صالون مصطفى بولاد (MB Barber)';
+
+  const message = [
+    `مرحباً، أرغب بحجز موعد في ${salon}:`,
+    `• الاسم: ${params.customerName.trim()}`,
+    `• رقم الهاتف: ${params.customerPhone.trim()}`,
+    `• الخدمة: ${SERVICE_LABELS[params.service]}`,
+    `• التاريخ: ${formattedDate} (${params.date})`,
+    `• الوقت: ${formattedTime}`,
+  ].join('\n');
+
+  if (!cleanOwner) {
+    return `https://wa.me/?text=${encodeURIComponent(message)}`;
+  }
+  return `https://wa.me/${encodeURIComponent(cleanOwner)}?text=${encodeURIComponent(message)}`;
 }
 
 export function formatMoney(amount: number, currency: Currency): string {

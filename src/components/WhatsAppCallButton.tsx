@@ -12,7 +12,7 @@ interface WhatsAppCallButtonProps {
   onFallbackTel?: () => void;
 }
 
-const LONG_PRESS_MS = 550;
+const LONG_PRESS_MS = 1000;
 
 export const WhatsAppCallButton: React.FC<WhatsAppCallButtonProps> = ({
   phone,

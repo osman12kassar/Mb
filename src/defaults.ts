@@ -39,13 +39,16 @@ export const SERVICE_OPTIONS: { value: ServiceType; label: string }[] = [
 ];
 
 export const DEFAULT_INSIDE_TEMPLATE =
-  'مرحباً [الاسم]، نذكرك بموعدك اليوم الساعة [الوقت] في صالون مصطفى بولاد (MB Barber).';
+  'مرحباً [الاسم]، نذكّرك بأن موعدك في صالون مصطفى بولاد اليوم الساعة [الوقت] (بعد 10 دقائق). ننتظرك!';
 
 export const DEFAULT_OUTSIDE_TEMPLATE =
   'مرحباً [الاسم]، أعتذر منك أنا حالياً خارج صالون مصطفى بولاد، سأعود قريباً وأؤكد معك موعدك.';
 
 export const DEFAULT_RESCHEDULE_TEMPLATE =
   'مرحباً [الاسم]، تم تعديل موعدك في صالون مصطفى بولاد ليصبح الساعة [الوقت الجديد].';
+
+export const DEFAULT_OPEN_TIME = '10:00';
+export const DEFAULT_CLOSE_TIME = '21:00';
 
 export const DEFAULT_OUTSIDE_STATUS_TEXT =
   'أعتذر من زبائني الكرام، أنا حالياً خارج صالون مصطفى بولاد لظرف طارئ وسأعود قريباً ✂️';
@@ -67,7 +70,7 @@ export function createDefaultState(): SalonStoreState {
       rescheduleTemplate: DEFAULT_RESCHEDULE_TEMPLATE,
       outsideStatusText: DEFAULT_OUTSIDE_STATUS_TEXT,
       soundAlertEnabled: true,
-      reminderOffsetMinutes: 0,
+      reminderOffsetMinutes: 10,
       selectedTone: DEFAULT_ALERT_TONE,
       defaultCurrency: 'USD',
       linkedEmail: '',

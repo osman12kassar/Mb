@@ -16,6 +16,7 @@ import {
   Smartphone,
   Check,
   Square,
+  Clock,
 } from 'lucide-react';
 import type {
   AlertToneId,
@@ -32,14 +33,25 @@ import {
   DEFAULT_RESCHEDULE_TEMPLATE,
 } from '../defaults';
 import { generateSaltHex, hashLockSecret } from '../utils/security';
-import { sanitizeCountryCode } from '../utils/format';
+import {
+  formatTime12h,
+  generateTimeSlots,
+  sanitizeCountryCode,
+} from '../utils/format';
 import {
   playReminderChime,
   requestNotificationPermission,
   stopReminderChime,
   triggerDeviceVibration,
 } from '../utils/alerts';
-import { exportSalonBackupJson, parseSalonBackupJson } from '../utils/storage';
+import {
+  exportSalonBackupJson,
+  getOwnerWhatsAppPhone,
+  getWorkingHours,
+  parseSalonBackupJson,
+  setOwnerWhatsAppPhone,
+  setWorkingHours,
+} from '../utils/storage';
 import { buildDeveloperWhatsAppUrl } from '../utils/activation';
 import { PWAInstallButton } from '../components/PWAInstallButton';
 import { BottomSheet } from '../components/BottomSheet';
@@ -98,6 +110,36 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
   const [outsideTpl, setOutsideTpl] = useState(settings.outsideTemplate);
   const [rescheduleTpl, setRescheduleTpl] = useState(settings.rescheduleTemplate);
   const [outsideStatusText, setOutsideStatusText] = useState(settings.outsideStatusText);
+
+  // Owner WhatsApp & working hours state (persisted in dedicated localStorage keys)
+  const [ownerWhatsApp, setOwnerWhatsApp] = useState<string>(() => getOwnerWhatsAppPhone());
+  const [openTime, setOpenTime] = useState<string>(() => getWorkingHours().openTime);
+  const [closeTime, setCloseTime] = useState<string>(() => getWorkingHours().closeTime);
+  const generatedSlotCount = generateTimeSlots(openTime, closeTime, 30).length;
+
+  const handleOwnerWhatsAppChange = (value: string) => {
+    setOwnerWhatsApp(value);
+    setOwnerWhatsAppPhone(value);
+  };
+
+  const handleOpenTimeChange = (value: string) => {
+    setOpenTime(value);
+    setWorkingHours(value, closeTime);
+  };
+
+  const handleCloseTimeChange = (value: string) => {
+    setCloseTime(value);
+    setWorkingHours(openTime, value);
+  };
+
+  const handleSaveBookingSettings = () => {
+    const cleaned = setOwnerWhatsAppPhone(ownerWhatsApp);
+    setOwnerWhatsApp(cleaned);
+    const savedHours = setWorkingHours(openTime, closeTime);
+    setOpenTime(savedHours.openTime);
+    setCloseTime(savedHours.closeTime);
+    onNotify('تم حفظ رقم واتساب صاحب المحل وساعات العمل بنجاح', 'green');
+  };
 
   const handleSaveTemplates = () => {
     onUpdateSettings({
@@ -251,6 +293,76 @@ export const SettingsView: React.FC<SettingsViewProps> = ({
           </div>
         </div>
       </div>
+
+      {/* Owner WhatsApp, Customer Booking Link & Working Hours */}
+      <section className="bg-surface border border-line rounded-2xl p-4 space-y-3.5">
+        <div className="flex items-center gap-2.5">
+          <Clock className="w-5 h-5 text-gold shrink-0" />
+          <div>
+            <h3 className="font-display font-bold text-sm text-ivory">
+              حجز العملاء المباشر وساعات العمل
+            </h3>
+            <p className="text-[11px] text-ivory/55">
+              يُحفظ رقم الواتساب وساعات العمل في هذا الجهاز تلقائياً
+            </p>
+          </div>
+        </div>
+
+        <div>
+          <label className="block text-xs font-semibold text-ivory/75 mb-1.5">
+            رقم واتساب صاحب المحل (صيغة دولية مثل 96170123456)
+          </label>
+          <input
+            type="tel"
+            dir="ltr"
+            value={ownerWhatsApp}
+            onChange={(e) => handleOwnerWhatsAppChange(e.target.value)}
+            placeholder="96170123456"
+            className="w-full h-11 px-3.5 rounded-xl bg-surface-elevated border border-line text-ivory text-sm tabular-nums placeholder:text-ivory/30 focus:border-gold focus:outline-none"
+          />
+        </div>
+
+        <div className="grid grid-cols-2 gap-2.5">
+          <div>
+            <label className="block text-xs font-semibold text-ivory/75 mb-1.5">
+              وقت فتح المحل
+            </label>
+            <input
+              type="time"
+              dir="ltr"
+              value={openTime}
+              onChange={(e) => handleOpenTimeChange(e.target.value)}
+              className="w-full h-11 px-3 rounded-xl bg-surface-elevated border border-line text-ivory text-sm tabular-nums focus:border-gold focus:outline-none"
+            />
+          </div>
+          <div>
+            <label className="block text-xs font-semibold text-ivory/75 mb-1.5">
+              وقت إغلاق المحل
+            </label>
+            <input
+              type="time"
+              dir="ltr"
+              value={closeTime}
+              onChange={(e) => handleCloseTimeChange(e.target.value)}
+              className="w-full h-11 px-3 rounded-xl bg-surface-elevated border border-line text-ivory text-sm tabular-nums focus:border-gold focus:outline-none"
+            />
+          </div>
+        </div>
+
+        <p className="text-[11px] text-ivory/55 tabular-nums">
+          الأوقات المتولدة تلقائياً كل 30 دقيقة:{' '}
+          <span className="text-gold font-bold">{generatedSlotCount} وقتاً</span>{' '}
+          ({formatTime12h(openTime)} — {formatTime12h(closeTime)})
+        </p>
+
+        <button
+          type="button"
+          onClick={handleSaveBookingSettings}
+          className="w-full h-11 rounded-xl bg-gold text-obsidian text-xs font-bold hover:bg-gold-hover cursor-pointer"
+        >
+          حفظ رقم الواتساب وساعات العمل
+        </button>
+      </section>
 
       {/* Audio & Visual Reminder Settings */}
       <section className="bg-surface border border-line rounded-2xl p-4 space-y-3.5">

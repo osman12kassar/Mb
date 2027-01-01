@@ -1,0 +1,95 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_-]+$');
+    }
+
+    function isValidSlotId(id) {
+      return id is string && id.size() == 16 && id.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}_[0-2][0-9]-[0-5][0-9]$');
+    }
+
+    function isValidDate(val) {
+      return val is string && val.size() == 10 && val.matches('^[0-9]{4}-[0-9]{2}-[0-9]{2}$');
+    }
+
+    function isValidTime(val) {
+      return val is string && val.size() == 5 && val.matches('^([01][0-9]|2[0-3]):[0-5][0-9]$');
+    }
+
+    function isValidService(val) {
+      return val is string && val in ['hair', 'beard', 'hair_beard', 'full_package'];
+    }
+
+    function isValidBookedSlot(data) {
+      return data.keys().hasAll(['date', 'time', 'service', 'status', 'createdAt'])
+        && data.keys().hasOnly(['date', 'time', 'service', 'status', 'createdAt'])
+        && isValidDate(data.date)
+        && isValidTime(data.time)
+        && isValidService(data['service'])
+        && data.status == 'booked'
+        && data.createdAt is timestamp;
+    }
+
+    function isValidAppointment(data) {
+      return data.keys().hasAll(['id', 'customerName', 'phone', 'date', 'time', 'service', 'status', 'source', 'createdAt'])
+        && data.keys().hasOnly(['id', 'customerName', 'phone', 'date', 'time', 'service', 'status', 'notes', 'paidAmount', 'paidCurrency', 'source', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && data.customerName is string && data.customerName.size() >= 1 && data.customerName.size() <= 80
+        && data.phone is string && data.phone.size() <= 32
+        && isValidDate(data.date)
+        && isValidTime(data.time)
+        && isValidService(data['service'])
+        && data.status in ['pending', 'completed']
+        && data.source in ['customer', 'owner']
+        && data.createdAt is timestamp
+        && (!('notes' in data) || (data.notes is string && data.notes.size() <= 200))
+        && (!('paidAmount' in data) || (data.paidAmount is number && data.paidAmount >= 0 && data.paidAmount <= 1000000000))
+        && (!('paidCurrency' in data) || data.paidCurrency in ['USD', 'LBP'])
+        && (!('updatedAt' in data) || data.updatedAt is timestamp);
+    }
+
+    match /bookedSlots/{slotId} {
+      allow get: if isValidSlotId(slotId);
+      allow list: if resource.data.status == 'booked';
+
+      allow create: if isValidSlotId(slotId)
+        && isValidBookedSlot(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if false;
+
+      allow delete: if isValidSlotId(slotId);
+    }
+
+    match /appointments/{appointmentId} {
+      allow get: if isValidId(appointmentId);
+      allow list: if resource.data.status in ['pending', 'completed'];
+
+      allow create: if isValidSlotId(appointmentId)
+        && isValidAppointment(request.resource.data)
+        && request.resource.data.id == appointmentId
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/bookedSlots/$(appointmentId));
+
+      allow update: if isValidId(appointmentId)
+        && isValidAppointment(request.resource.data)
+        && request.resource.data.id == resource.data.id
+        && request.resource.data.createdAt == resource.data.createdAt
+        && request.resource.data.source == resource.data.source
+        && request.resource.data.updatedAt == request.time
+        && (
+          request.resource.data.diff(resource.data).affectedKeys().hasOnly(['customerName', 'phone', 'date', 'time', 'service', 'notes', 'updatedAt'])
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'paidAmount', 'paidCurrency', 'updatedAt'])
+          || request.resource.data.diff(resource.data).affectedKeys().hasOnly(['paidAmount', 'paidCurrency', 'updatedAt'])
+        );
+
+      allow delete: if isValidId(appointmentId);
+    }
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

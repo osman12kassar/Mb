@@ -1,0 +1,125 @@
+{
+  "entities": {
+    "BookedSlot": {
+      "title": "BookedSlot",
+      "description": "Public non-PII lock document representing an occupied appointment slot to prevent double-booking.",
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10,
+          "description": "Appointment date in YYYY-MM-DD format."
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5,
+          "description": "Appointment time in 24-hour HH:mm format."
+        },
+        "service": {
+          "type": "string",
+          "enum": ["hair", "beard", "hair_beard", "full_package"],
+          "description": "Selected barber service identifier."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["booked"],
+          "description": "Fixed occupancy state for active slot locks."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the slot lock was created."
+        }
+      },
+      "required": ["date", "time", "service", "status", "createdAt"]
+    },
+    "Appointment": {
+      "title": "Appointment",
+      "description": "Salon appointment record created by a customer via ?book=true or by the salon owner.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "maxLength": 128,
+          "description": "Unique appointment document identifier."
+        },
+        "customerName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Customer full name."
+        },
+        "phone": {
+          "type": "string",
+          "maxLength": 32,
+          "description": "Customer phone number."
+        },
+        "date": {
+          "type": "string",
+          "pattern": "^\\d{4}-\\d{2}-\\d{2}$",
+          "maxLength": 10,
+          "description": "Appointment date in YYYY-MM-DD format."
+        },
+        "time": {
+          "type": "string",
+          "pattern": "^([01]\\d|2[0-3]):[0-5]\\d$",
+          "maxLength": 5,
+          "description": "Appointment time in 24-hour HH:mm format."
+        },
+        "service": {
+          "type": "string",
+          "enum": ["hair", "beard", "hair_beard", "full_package"],
+          "description": "Selected barber service identifier."
+        },
+        "status": {
+          "type": "string",
+          "enum": ["pending", "completed"],
+          "description": "Appointment workflow state."
+        },
+        "notes": {
+          "type": "string",
+          "maxLength": 200,
+          "description": "Optional notes for the appointment."
+        },
+        "paidAmount": {
+          "type": "number",
+          "description": "Optional paid amount recorded upon completion."
+        },
+        "paidCurrency": {
+          "type": "string",
+          "enum": ["USD", "LBP"],
+          "description": "Optional payment currency."
+        },
+        "source": {
+          "type": "string",
+          "enum": ["customer", "owner"],
+          "description": "Origin of the booking."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the appointment was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the appointment was last updated."
+        }
+      },
+      "required": ["id", "customerName", "phone", "date", "time", "service", "status", "source", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/bookedSlots/{slotId}": {
+      "schema": { "$ref": "#/entities/BookedSlot" },
+      "description": "Deterministic non-PII slot lock collection (slotId = YYYY-MM-DD_HH-mm) read by ?book=true to prevent double-booking."
+    },
+    "/appointments/{appointmentId}": {
+      "schema": { "$ref": "#/entities/Appointment" },
+      "description": "Salon appointments synchronized live between customer booking page and owner dashboard."
+    }
+  }
+}

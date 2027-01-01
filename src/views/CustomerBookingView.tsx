@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
   CalendarDays,
   Clock,
@@ -8,8 +8,9 @@ import {
   AlertCircle,
   Phone,
   User,
+  Loader2,
 } from 'lucide-react';
-import type { SalonSettings, ServiceType } from '../types';
+import type { Appointment, SalonSettings, ServiceType } from '../types';
 import { SERVICE_LABELS, SERVICE_OPTIONS } from '../defaults';
 import {
   buildCustomerBookingWhatsAppUrl,
@@ -20,16 +21,31 @@ import {
   generateTimeSlots,
   getTodayDateStr,
   normalizePhoneForWhatsApp,
+  normalizePhoneKey,
   timeToMinutes,
 } from '../utils/format';
-import { getOwnerWhatsAppPhone, getWorkingHours } from '../utils/storage';
+import {
+  getOwnerWhatsAppPhone,
+  getWorkingHours,
+  loadSalonState,
+  saveSalonState,
+} from '../utils/storage';
+import {
+  buildSlotDocId,
+  createBookingAtomic,
+  subscribeBookedSlotsForDate,
+} from '../utils/firestoreBookings';
 import { MBLogo } from '../components/MBLogo';
 
 interface CustomerBookingViewProps {
   settings: SalonSettings;
+  onBookedLocal?: (appointment: Appointment) => void;
 }
 
-export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settings }) => {
+export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({
+  settings,
+  onBookedLocal,
+}) => {
   const days = useMemo(() => generateMonthDays(30), []);
   const workingHours = useMemo(() => getWorkingHours(), []);
   const timeSlots = useMemo(
@@ -57,7 +73,42 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
   const [service, setService] = useState<ServiceType>('hair');
   const [selectedDate, setSelectedDate] = useState<string>(todayStr);
 
-  // Determine available slots for selected date (disable already-passed slots when today is selected)
+  // Live booked slots fetched from Firebase Firestore for selectedDate
+  const [remoteBookedTimes, setRemoteBookedTimes] = useState<Set<string>>(() => new Set());
+  const [loadingSlots, setLoadingSlots] = useState<boolean>(true);
+  const [isSubmitting, setIsSubmitting] = useState<boolean>(false);
+
+  useEffect(() => {
+    setLoadingSlots(true);
+    const unsub = subscribeBookedSlotsForDate(
+      selectedDate,
+      (times) => {
+        setRemoteBookedTimes(times);
+        setLoadingSlots(false);
+      },
+      () => {
+        setLoadingSlots(false);
+      }
+    );
+    return () => unsub();
+  }, [selectedDate]);
+
+  // Also check local appointments for same-device instant double-booking protection
+  const localBookedTimes = useMemo(() => {
+    const set = new Set<string>();
+    const current = loadSalonState();
+    for (const a of current.appointments) {
+      if (a.date === selectedDate && a.status === 'pending') {
+        set.add(a.time);
+      }
+    }
+    return set;
+  }, [selectedDate, remoteBookedTimes]);
+
+  const isSlotBooked = (slot: string): boolean =>
+    remoteBookedTimes.has(slot) || localBookedTimes.has(slot);
+
+  // Determine available slots for selected date (disable past & booked slots)
   const nowMinutes = useMemo(() => {
     const now = new Date();
     return now.getHours() * 60 + now.getMinutes();
@@ -69,15 +120,25 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
     return slotMin >= 0 && slotMin <= nowMinutes;
   };
 
+  const isSlotUnavailable = (slot: string, dateStr: string): boolean =>
+    isSlotPast(slot, dateStr) || isSlotBooked(slot);
+
   const firstAvailableSlot = useMemo(() => {
-    const found = timeSlots.find((s) => !isSlotPast(s, selectedDate));
+    const found = timeSlots.find((s) => !isSlotUnavailable(s, selectedDate));
     return found ?? '';
-  }, [timeSlots, selectedDate, todayStr, nowMinutes]);
+  }, [timeSlots, selectedDate, todayStr, nowMinutes, remoteBookedTimes, localBookedTimes]);
 
   const [selectedTime, setSelectedTime] = useState<string>(() => {
     const initial = timeSlots.find((s) => !isSlotPast(s, todayStr));
     return initial ?? timeSlots[0] ?? '10:00';
   });
+
+  // Automatically shift away from a slot if it becomes booked live
+  useEffect(() => {
+    if (selectedTime && isSlotUnavailable(selectedTime, selectedDate)) {
+      setSelectedTime(firstAvailableSlot);
+    }
+  }, [remoteBookedTimes, selectedDate, firstAvailableSlot]);
 
   const [formError, setFormError] = useState('');
   const [submittedInfo, setSubmittedInfo] = useState<{
@@ -91,23 +152,17 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
 
   const handleSelectDate = (dateStr: string) => {
     setSelectedDate(dateStr);
-    const firstValid = timeSlots.find((s) => {
-      if (dateStr !== todayStr) return true;
-      return timeToMinutes(s) > nowMinutes;
-    });
-    if (selectedTime && dateStr === todayStr && timeToMinutes(selectedTime) <= nowMinutes) {
-      setSelectedTime(firstValid ?? '');
-    } else if (!selectedTime && firstValid) {
-      setSelectedTime(firstValid);
-    }
     setFormError('');
   };
 
   const effectiveTime =
-    selectedTime && !isSlotPast(selectedTime, selectedDate) ? selectedTime : firstAvailableSlot;
+    selectedTime && !isSlotUnavailable(selectedTime, selectedDate)
+      ? selectedTime
+      : firstAvailableSlot;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (isSubmitting) return;
     setFormError('');
 
     const cleanName = customerName.trim();
@@ -126,10 +181,98 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
       return;
     }
     if (!effectiveTime) {
-      setFormError('لا توجد أوقات متبقية متاحة اليوم، يرجى اختيار يوم آخر من التقويم.');
+      setFormError('لا توجد أوقات متاحة في هذا اليوم، يرجى اختيار يوم آخر من التقويم.');
+      return;
+    }
+    if (isSlotBooked(effectiveTime)) {
+      setFormError('هذا الوقت محجوز مسبقاً. يرجى اختيار وقت آخر متاح.');
       return;
     }
 
+    setIsSubmitting(true);
+    const nowIso = new Date().toISOString();
+    const slotId = buildSlotDocId(selectedDate, effectiveTime);
+
+    try {
+      // 1. Save atomically to Firebase Firestore (both slot lock and appointment)
+      await createBookingAtomic({
+        id: slotId,
+        customerName: cleanName,
+        phone: cleanPhone,
+        date: selectedDate,
+        time: effectiveTime,
+        service,
+        source: 'customer',
+      });
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : '';
+      if (msg.includes('permission-denied') || msg.includes('PERMISSION_DENIED') || msg.includes('already-exists')) {
+        setFormError('عذراً، تم حجز هذا الوقت للتو من زبون آخر. يرجى اختيار وقت آخر متاح.');
+      } else {
+        setFormError('تعذر حفظ الحجز في قاعدة البيانات حالياً. تأكد من الاتصال بالإنترنت وحاول مجدداً.');
+      }
+      setIsSubmitting(false);
+      return;
+    }
+
+    // Also save into local app state/storage immediately so same-device owner sees it instantly
+    const newAppt: Appointment = {
+      id: slotId,
+      customerName: cleanName,
+      phone: cleanPhone,
+      date: selectedDate,
+      time: effectiveTime,
+      service,
+      status: 'pending',
+      notes: '',
+      createdAt: nowIso,
+    };
+
+    try {
+      const current = loadSalonState();
+      const existsLocal = current.appointments.some((a) => a.id === newAppt.id);
+      const nextAppointments = existsLocal
+        ? current.appointments.map((a) => (a.id === newAppt.id ? newAppt : a))
+        : [...current.appointments, newAppt];
+
+      const phoneKey = normalizePhoneKey(newAppt.phone);
+      const nameKey = newAppt.customerName.toLowerCase();
+      const existingCustIdx = current.customers.findIndex(
+        (c) =>
+          (phoneKey && normalizePhoneKey(c.phone) === phoneKey) ||
+          c.name.trim().toLowerCase() === nameKey
+      );
+      const nextCustomers = [...current.customers];
+      if (existingCustIdx >= 0) {
+        nextCustomers[existingCustIdx] = {
+          ...nextCustomers[existingCustIdx],
+          name: newAppt.customerName,
+          phone: newAppt.phone || nextCustomers[existingCustIdx].phone,
+          lastVisit: newAppt.date,
+        };
+      } else {
+        nextCustomers.unshift({
+          id: `cust_${Date.now()}`,
+          name: newAppt.customerName,
+          phone: newAppt.phone,
+          lastVisit: newAppt.date,
+          createdAt: nowIso,
+        });
+      }
+
+      saveSalonState({
+        ...current,
+        appointments: nextAppointments,
+        customers: nextCustomers,
+        updatedAt: nowIso,
+      });
+    } catch {
+      // Non-fatal: already persisted in Firestore
+    }
+
+    onBookedLocal?.(newAppt);
+
+    // 2. Show confirmation and open WhatsApp directly to the owner's number
     const waUrl = buildCustomerBookingWhatsAppUrl({
       ownerPhone,
       customerName: cleanName,
@@ -148,8 +291,8 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
       time: effectiveTime,
       waUrl,
     });
+    setIsSubmitting(false);
 
-    // Open WhatsApp directly to the owner's number in a new tab
     try {
       const link = document.createElement('a');
       link.href = waUrl;
@@ -200,10 +343,10 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
                 <CheckCircle2 className="w-7 h-7 text-emerald-400" />
               </div>
               <h2 className="font-display font-extrabold text-lg text-ivory">
-                تم تجهيز طلب الحجز!
+                تم تسجيل وحفظ حجزك بنجاح!
               </h2>
               <p className="text-xs text-ivory/65 leading-relaxed">
-                إذا لم يُفتح واتساب تلقائياً، اضغط على الزر الأخضر أدناه لإرسال تفاصيل حجزك مباشرة إلى صاحب الصالون.
+                تم حفظ الموعد تلقائياً في جدول الصالون، وإذا لم يُفتح واتساب تلقائياً اضغط على الزر الأخضر أدناه لإرسال التفاصيل إلى صاحب الصالون.
               </p>
             </div>
 
@@ -249,7 +392,7 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
               onClick={() => setSubmittedInfo(null)}
               className="w-full h-11 rounded-xl border border-line bg-surface-elevated text-ivory/80 text-xs font-bold hover:border-gold/40 hover:text-ivory cursor-pointer"
             >
-              حجز موعد آخر أو تعديل التفاصيل
+              حجز موعد آخر
             </button>
           </section>
         ) : (
@@ -362,12 +505,15 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
               </div>
             </section>
 
-            {/* Auto-generated 30-minute Time Slots */}
+            {/* Auto-generated 30-minute Time Slots synced with Firebase */}
             <section className="bg-surface border border-line rounded-2xl p-4 space-y-3">
               <div className="flex items-center justify-between gap-2 flex-wrap">
                 <div className="flex items-center gap-1.5 text-xs font-bold text-ivory">
                   <Clock className="w-4 h-4 text-gold" />
                   <span>اختر الوقت المتاح</span>
+                  {loadingSlots && (
+                    <Loader2 className="w-3.5 h-3.5 text-gold animate-spin" />
+                  )}
                 </div>
                 <span className="text-[11px] font-semibold text-ivory/55 tabular-nums">
                   {formatTime12h(workingHours.openTime)} — {formatTime12h(workingHours.closeTime)}
@@ -380,15 +526,17 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
                 </p>
               ) : (
                 <>
-                  {selectedDate === todayStr && !firstAvailableSlot && (
+                  {!firstAvailableSlot && (
                     <p className="text-xs text-orange-300 bg-orange-500/12 border border-orange-500/35 rounded-xl px-3 py-2">
-                      انتهت أوقات العمل المتاحة لليوم، يرجى اختيار يوم آخر من التقويم أعلاه.
+                      لا توجد أوقات متاحة في هذا اليوم، يرجى اختيار يوم آخر من التقويم أعلاه.
                     </p>
                   )}
 
                   <div className="grid grid-cols-3 gap-2">
                     {timeSlots.map((slot) => {
-                      const disabled = isSlotPast(slot, selectedDate);
+                      const booked = isSlotBooked(slot);
+                      const past = isSlotPast(slot, selectedDate);
+                      const disabled = booked || past;
                       const active = !disabled && effectiveTime === slot;
                       return (
                         <button
@@ -399,15 +547,24 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
                             setSelectedTime(slot);
                             setFormError('');
                           }}
-                          className={`h-11 rounded-xl border text-xs font-bold tabular-nums transition-colors ${
-                            disabled
+                          className={`min-h-[44px] py-1.5 rounded-xl border text-xs font-bold tabular-nums transition-colors flex flex-col items-center justify-center leading-tight ${
+                            booked
+                              ? 'bg-red-500/12 border-red-500/35 text-red-300/75 cursor-not-allowed'
+                              : past
                               ? 'bg-surface-elevated/35 border-line/40 text-ivory/25 cursor-not-allowed line-through'
                               : active
                               ? 'bg-gold border-gold text-obsidian cursor-pointer'
                               : 'bg-surface-elevated border-line text-ivory/85 hover:border-gold/45 cursor-pointer'
                           }`}
                         >
-                          {formatTime12h(slot)}
+                          <span className={booked ? 'line-through' : ''}>
+                            {formatTime12h(slot)}
+                          </span>
+                          {booked && (
+                            <span className="text-[9px] font-bold text-red-300 mt-0.5">
+                              محجوز
+                            </span>
+                          )}
                         </button>
                       );
                     })}
@@ -422,10 +579,20 @@ export const CustomerBookingView: React.FC<CustomerBookingViewProps> = ({ settin
 
             <button
               type="submit"
-              className="w-full h-13 rounded-2xl bg-gold text-obsidian font-display font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-gold-hover active:scale-[0.99] transition-all cursor-pointer shadow-[0_8px_24px_rgba(212,175,55,0.22)]"
+              disabled={isSubmitting || !firstAvailableSlot}
+              className="w-full h-13 rounded-2xl bg-gold text-obsidian font-display font-extrabold text-sm flex items-center justify-center gap-2 hover:bg-gold-hover active:scale-[0.99] transition-all cursor-pointer disabled:opacity-55 shadow-[0_8px_24px_rgba(212,175,55,0.22)]"
             >
-              <MessageCircle className="w-4 h-4" />
-              <span>تأكيد الحجز</span>
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="w-4 h-4 animate-spin" />
+                  <span>جارٍ حفظ الحجز...</span>
+                </>
+              ) : (
+                <>
+                  <MessageCircle className="w-4 h-4" />
+                  <span>تأكيد الحجز</span>
+                </>
+              )}
             </button>
           </form>
         )}

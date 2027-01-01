@@ -47,6 +47,14 @@ import {
   requestPersistentStorage,
   saveStateToIDB,
 } from './utils/idb';
+import {
+  buildSlotDocId,
+  createBookingAtomic,
+  deleteAppointmentInFirestore,
+  subscribeSalonAppointments,
+  updateAppointmentInFirestore,
+  updateAppointmentStatusPaymentInFirestore,
+} from './utils/firestoreBookings';
 import { logoutSalonAccount, syncSalonData } from './utils/api';
 import {
   consumeActivationLinkFromUrl,
@@ -238,6 +246,75 @@ export default function App() {
     saveStateToIDB(state);
   }, [state, ready]);
 
+  // Live Firestore sync for appointments (owner dashboard receives ?book=true bookings instantly)
+  useEffect(() => {
+    if (!ready || isBookingRoute || isAdminRoute || !isActivated) return;
+    const unsubscribe = subscribeSalonAppointments((remoteAppointments) => {
+      if (remoteAppointments.length === 0) return;
+      setState((prev) => {
+        const mergedById = new Map<string, Appointment>();
+        for (const localAppt of prev.appointments) {
+          mergedById.set(localAppt.id, localAppt);
+        }
+        let changed = false;
+        const nextCustomers = [...prev.customers];
+
+        for (const remote of remoteAppointments) {
+          const existing = mergedById.get(remote.id);
+          if (
+            !existing ||
+            existing.status !== remote.status ||
+            existing.date !== remote.date ||
+            existing.time !== remote.time ||
+            existing.customerName !== remote.customerName ||
+            existing.phone !== remote.phone ||
+            existing.service !== remote.service ||
+            existing.paidAmount !== remote.paidAmount ||
+            existing.paidCurrency !== remote.paidCurrency ||
+            (existing.notes || '') !== (remote.notes || '')
+          ) {
+            mergedById.set(remote.id, {
+              ...existing,
+              ...remote,
+              paidAmount: remote.paidAmount ?? existing?.paidAmount,
+              paidCurrency: remote.paidCurrency ?? existing?.paidCurrency,
+              completedAt: existing?.completedAt,
+            });
+            changed = true;
+          }
+
+          if (!existing) {
+            const phoneKey = normalizePhoneKey(remote.phone);
+            const nameKey = remote.customerName.trim().toLowerCase();
+            const foundCustIdx = nextCustomers.findIndex(
+              (c) =>
+                (phoneKey && normalizePhoneKey(c.phone) === phoneKey) ||
+                c.name.trim().toLowerCase() === nameKey
+            );
+            if (foundCustIdx < 0) {
+              nextCustomers.unshift({
+                id: generateId(),
+                name: remote.customerName,
+                phone: remote.phone,
+                lastVisit: remote.date,
+                createdAt: remote.createdAt,
+              });
+            }
+          }
+        }
+
+        if (!changed) return prev;
+        return {
+          ...prev,
+          appointments: Array.from(mergedById.values()),
+          customers: nextCustomers,
+          updatedAt: new Date().toISOString(),
+        };
+      });
+    });
+    return () => unsubscribe();
+  }, [ready, isBookingRoute, isAdminRoute, isActivated]);
+
   // 30-second appointment reminder watcher (Audio + Vibration + Web Notification + Gold Top Banner)
   useEffect(() => {
     if (!ready || isBookingRoute || !isActivated || isAdminRoute || !isUnlocked || !state.settings.hasEnteredBefore) return;
@@ -344,8 +421,9 @@ export default function App() {
       notes?: string;
     }) => {
       const nowIso = new Date().toISOString();
+      const apptId = buildSlotDocId(data.date, data.time);
       const appt: Appointment = {
-        id: generateId(),
+        id: apptId,
         customerName: data.customerName.trim(),
         phone: data.phone.trim(),
         date: data.date,
@@ -388,6 +466,20 @@ export default function App() {
         };
       });
 
+      // Sync owner booking to Firestore so ?book=true blocks this slot immediately
+      createBookingAtomic({
+        id: appt.id,
+        customerName: appt.customerName,
+        phone: appt.phone,
+        date: appt.date,
+        time: appt.time,
+        service: appt.service,
+        notes: appt.notes,
+        source: 'owner',
+      }).catch(() => {
+        // Offline fallback: already persisted locally
+      });
+
       showToast({ message: `تم حجز موعد "${appt.customerName}" بنجاح`, tone: 'gold' });
     },
     [updateState, showToast]
@@ -395,13 +487,19 @@ export default function App() {
 
   const handleUpdateAppointment = useCallback(
     (id: string, patch: Partial<Appointment>) => {
+      const existingAppt = state.appointments.find((a) => a.id === id);
       updateState((prev) => ({
         ...prev,
         appointments: prev.appointments.map((a) => (a.id === id ? { ...a, ...patch } : a)),
       }));
+      if (existingAppt) {
+        updateAppointmentInFirestore(id, existingAppt, patch).catch(() => {
+          // Offline fallback
+        });
+      }
       showToast({ message: 'تم تحديث الموعد', tone: 'gold' });
     },
-    [updateState, showToast]
+    [state.appointments, updateState, showToast]
   );
 
   const handleCompleteAppointment = useCallback(
@@ -422,6 +520,11 @@ export default function App() {
         }),
       }));
       if (activeAlert?.id === id) setActiveAlert(null);
+      updateAppointmentStatusPaymentInFirestore(id, {
+        status: 'completed',
+        paidAmount: amount,
+        paidCurrency: currency,
+      }).catch(() => {});
       showToast({
         message: `تم إنجاز موعد "${targetName}"`,
         tone: 'green',
@@ -433,6 +536,7 @@ export default function App() {
               a.id === id ? { ...a, status: 'pending', completedAt: undefined } : a
             ),
           }));
+          updateAppointmentStatusPaymentInFirestore(id, { status: 'pending' }).catch(() => {});
         },
       });
     },
@@ -447,6 +551,7 @@ export default function App() {
           a.id === id ? { ...a, status: 'pending', completedAt: undefined } : a
         ),
       }));
+      updateAppointmentStatusPaymentInFirestore(id, { status: 'pending' }).catch(() => {});
       showToast({ message: 'تم إرجاع الموعد إلى قائمة الانتظار', tone: 'gold' });
     },
     [updateState, showToast]
@@ -459,6 +564,9 @@ export default function App() {
         ...prev,
         appointments: prev.appointments.filter((a) => a.id !== id),
       }));
+      if (backup) {
+        deleteAppointmentInFirestore(backup.id, backup.date, backup.time).catch(() => {});
+      }
       if (activeAlert?.id === id) setActiveAlert(null);
       if (backup) {
         showToast({
@@ -470,6 +578,16 @@ export default function App() {
               ...prev,
               appointments: [...prev.appointments, backup],
             }));
+            createBookingAtomic({
+              id: backup.id,
+              customerName: backup.customerName,
+              phone: backup.phone,
+              date: backup.date,
+              time: backup.time,
+              service: backup.service,
+              notes: backup.notes,
+              source: 'owner',
+            }).catch(() => {});
           },
         });
       }
@@ -648,7 +766,23 @@ export default function App() {
 
   // Public Customer Booking Page (?book=true) — accessible without activation or PIN
   if (isBookingRoute) {
-    return <CustomerBookingView settings={state.settings} />;
+    return (
+      <CustomerBookingView
+        settings={state.settings}
+        onBookedLocal={(appt) => {
+          setState((prev) => {
+            const exists = prev.appointments.some((a) => a.id === appt.id);
+            return {
+              ...prev,
+              appointments: exists
+                ? prev.appointments.map((a) => (a.id === appt.id ? appt : a))
+                : [...prev.appointments, appt],
+              updatedAt: new Date().toISOString(),
+            };
+          });
+        }}
+      />
+    );
   }
 
   // Secret Developer Panel (/admin)
